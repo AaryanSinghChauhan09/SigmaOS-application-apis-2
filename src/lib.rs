@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! SigmaOS-application-apis-2: application apis 2 component model.
 //!
 //! Real implementation: apiss, events, validation, deterministic storage.
