@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 use application_apis_2::*;
 
 fn main() {

@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! SigmaOS-application-apis-2 — live D-Bus name-ownership audit.
 //!
 //! Parses `busctl list` output (system + user buses): well-known
