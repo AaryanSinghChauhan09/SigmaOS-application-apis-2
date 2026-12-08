@@ -1,240 +1,198 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-//! SigmaOS-application-apis-2: application apis 2 component model.
+//! SigmaOS-application-apis-2 — live D-Bus name-ownership audit.
 //!
-//! Real implementation: apiss, events, validation, deterministic storage.
-//! Replaces the placeholder stub.
+//! Parses `busctl list` output (system + user buses): well-known
+//! names vs unique :1.N connections, owning PID/process/unit,
+//! and duplicates/conflicts.
 
-use std::collections::BTreeMap;
-use std::fmt;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Apis {
-    pub id: String,
+/// One bus name ownership row.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NameOwner {
     pub name: String,
-    pub kind: String,
-    pub detail: String,
+    pub pid: u32,
+    pub process: String,
+    pub user: String,
+    pub connection: String,
+    pub unit: String,
+    pub session: String,
+    pub well_known: bool, // not :1.N style
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Event {
-    pub id: String,
-    pub subject: String,
-    pub detail: String,
-    pub timestamp: u64,
-}
-
-#[derive(Debug)]
-pub enum ApplicationApisTwoError {
-    EmptyApisName,
-    DuplicateApis(String),
-    EmptyEventSubject,
-    Io(std::io::Error),
-    CorruptLine(usize),
-}
-
-impl fmt::Display for ApplicationApisTwoError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::EmptyApisName => write!(f, "apis name must not be empty"),
-            Self::DuplicateApis(id) => write!(f, "duplicate apis {:?}", id),
-            Self::EmptyEventSubject => write!(f, "event subject must not be empty"),
-            Self::Io(e) => write!(f, "io error: {e}"),
-            Self::CorruptLine(n) => write!(f, "corrupt store line {n}"),
+/// Parse `busctl list` table. Columns are whitespace-separated;
+/// NAME may contain dots/colons (no spaces), PROCESS may contain
+/// spaces (truncate at known column boundaries is fragile — we
+/// parse from the RIGHT for UNIT/SESSION/DESCRIPTION).
+pub fn parse_busctl(text: &str) -> Vec<NameOwner> {
+    let mut out = Vec::new();
+    for (idx, line) in text.lines().enumerate() {
+        if idx == 0 && line.starts_with("NAME") {
+            continue;
+        } // header
+        let t = line.trim_end();
+        if t.trim().is_empty() {
+            continue;
         }
-    }
-}
-
-impl std::error::Error for ApplicationApisTwoError {}
-
-pub struct ApplicationApisTwo {
-    pub name: String,
-    apiss: BTreeMap<String, Apis>,
-    events: BTreeMap<String, Event>,
-}
-
-impl ApplicationApisTwo {
-    pub fn new(name: impl Into<String>) -> Self {
-        Self {
-            name: name.into(),
-            apiss: BTreeMap::new(),
-            events: BTreeMap::new(),
-        }
-    }
-
-    pub fn add_apis(&mut self, item: Apis) -> Result<(), ApplicationApisTwoError> {
-        if item.name.trim().is_empty() {
-            return Err(ApplicationApisTwoError::EmptyApisName);
-        }
-        let id = item.id.clone();
-        if self.apiss.contains_key(&id) {
-            return Err(ApplicationApisTwoError::DuplicateApis(id.clone()));
-        }
-        self.apiss.insert(id, item);
-        Ok(())
-    }
-
-    pub fn apis_count(&self) -> usize {
-        self.apiss.len()
-    }
-
-    pub fn get_apis(&self, id: &str) -> Option<&Apis> {
-        self.apiss.get(id)
-    }
-
-    pub fn add_event(&mut self, event: Event) -> Result<(), ApplicationApisTwoError> {
-        if event.subject.trim().is_empty() {
-            return Err(ApplicationApisTwoError::EmptyEventSubject);
-        }
-        self.events.insert(event.id.clone(), event);
-        Ok(())
-    }
-
-    pub fn event_count(&self) -> usize {
-        self.events.len()
-    }
-
-    pub fn get_event(&self, id: &str) -> Option<&Event> {
-        self.events.get(id)
-    }
-    /// Iterate all items in deterministic (id-sorted) order.
-    pub fn apiss(&self) -> impl Iterator<Item = &Apis> {
-        self.apiss.values()
-    }
-
-    /// Iterate all events in deterministic (id-sorted) order.
-    pub fn events(&self) -> impl Iterator<Item = &Event> {
-        self.events.values()
-    }
-
-    /// Persist items and events to `path` in a tab-separated text format.
-    /// Field tabs/newlines are flattened to spaces on write.
-    pub fn save_to(&self, path: &std::path::Path) -> std::io::Result<()> {
-        let flat = |s: &str| s.replace(['\t', '\n', '\r'], " ");
-        let mut out = String::new();
-        for it in self.apiss.values() {
-            out.push_str(&format!(
-                "M\t{}\t{}\t{}\t{}\n",
-                flat(&it.id),
-                flat(&it.name),
-                flat(&it.kind),
-                flat(&it.detail)
-            ));
-        }
-        for e in self.events.values() {
-            out.push_str(&format!(
-                "E\t{}\t{}\t{}\t{}\n",
-                flat(&e.id),
-                flat(&e.subject),
-                flat(&e.detail),
-                e.timestamp
-            ));
-        }
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(path, out)
-    }
-
-    /// Load items and events previously written by `save_to`.
-    /// Missing files yield an empty store; malformed lines are rejected.
-    pub fn load_from(path: &std::path::Path) -> Result<Self, ApplicationApisTwoError> {
-        let mut store = Self::new("default");
-        let text = match std::fs::read_to_string(path) {
-            Ok(t) => t,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(store),
-            Err(e) => return Err(ApplicationApisTwoError::Io(e)),
+        // columns: NAME PID PROCESS USER CONNECTION UNIT SESSION DESCRIPTION
+        // NAME, PID, CONNECTION, UNIT are single tokens; PROCESS/USER may have spaces.
+        let mut it = t.split_whitespace();
+        let Some(name) = it.next() else { continue };
+        let Some(pid_s) = it.next() else { continue };
+        let pid: u32 = match pid_s.parse() {
+            Ok(p) => p,
+            Err(_) => continue,
         };
-        for (lineno, line) in text.lines().enumerate() {
-            let bad = || ApplicationApisTwoError::CorruptLine(lineno + 1);
-            let fields: Vec<&str> = line.split('\t').collect();
-            match fields.as_slice() {
-                ["M", id, name, kind, detail] => {
-                    store
-                        .add_apis(Apis {
-                            id: (*id).into(),
-                            name: (*name).into(),
-                            kind: (*kind).into(),
-                            detail: (*detail).into(),
-                        })
-                        .map_err(|_| bad())?;
-                }
-                ["E", id, subject, detail, ts] => {
-                    let timestamp = ts.parse::<u64>().map_err(|_| bad())?;
-                    store
-                        .add_event(Event {
-                            id: (*id).into(),
-                            subject: (*subject).into(),
-                            detail: (*detail).into(),
-                            timestamp,
-                        })
-                        .map_err(|_| bad())?;
-                }
-                _ => return Err(bad()),
-            }
+        // remaining tokens: PROCESS... USER... CONNECTION UNIT SESSION DESCRIPTION
+        let rest: Vec<&str> = it.collect();
+        if rest.len() < 4 {
+            continue;
         }
-        Ok(store)
+        // connection is like :1.14 — find it
+        let conn_pos = rest.iter().position(|t| {
+            t.starts_with(':')
+                && t[1..]
+                    .chars()
+                    .next()
+                    .map(|c| c.is_ascii_digit())
+                    .unwrap_or(false)
+        });
+        let Some(ci) = conn_pos else { continue };
+        // last token before :conn is USER; everything before is PROCESS
+        let user = rest[ci - 1].to_string();
+        let process = rest[..ci - 1].join(" ");
+        let conn = rest[ci].to_string();
+        // after connection: UNIT SESSION DESCRIPTION
+        let tail = &rest[ci + 1..];
+        if tail.len() < 2 {
+            continue;
+        }
+        let unit = tail[0].to_string();
+        let session = tail.get(1).map(|s| s.to_string()).unwrap_or_default();
+        let well_known = !name.starts_with(':');
+        out.push(NameOwner {
+            name: name.to_string(),
+            pid,
+            process,
+            user,
+            connection: conn,
+            unit,
+            session,
+            well_known,
+        });
     }
+    out
+}
+
+/// Well-known names only.
+pub fn well_known(owners: &[NameOwner]) -> Vec<&NameOwner> {
+    owners.iter().filter(|o| o.well_known).collect()
+}
+
+/// Unique connections only.
+pub fn unique(owners: &[NameOwner]) -> Vec<&NameOwner> {
+    owners.iter().filter(|o| !o.well_known).collect()
+}
+
+/// Find name conflicts: same well-known name owned twice (shouldn't happen).
+pub fn conflicts(owners: &[NameOwner]) -> Vec<(&String, usize)> {
+    let mut counts = std::collections::BTreeMap::new();
+    for o in owners.iter().filter(|o| o.well_known) {
+        *counts.entry(&o.name).or_insert(0usize) += 1;
+    }
+    counts.into_iter().filter(|(_, n)| *n > 1).collect()
+}
+
+/// Per-unit name counts (which services own most names).
+pub fn by_unit(owners: &[NameOwner]) -> Vec<(String, usize)> {
+    let mut m = std::collections::BTreeMap::new();
+    for o in owners {
+        *m.entry(o.unit.clone()).or_insert(0usize) += 1;
+    }
+    let mut v: Vec<_> = m.into_iter().collect();
+    v.sort_by_key(|a| std::cmp::Reverse(a.1));
+    v
+}
+
+/// Live system bus inventory.
+pub fn live_system() -> Vec<NameOwner> {
+    let Ok(o) = std::process::Command::new("busctl").arg("list").output() else {
+        return vec![];
+    };
+    if !o.status.success() {
+        return vec![];
+    }
+    parse_busctl(&String::from_utf8_lossy(&o.stdout))
+}
+
+/// Live user bus inventory.
+pub fn live_user() -> Vec<NameOwner> {
+    let Ok(o) = std::process::Command::new("busctl")
+        .args(["--user", "list"])
+        .output()
+    else {
+        return vec![];
+    };
+    if !o.status.success() {
+        return vec![];
+    }
+    parse_busctl(&String::from_utf8_lossy(&o.stdout))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn sample_apis(id: &str, name: &str) -> Apis {
-        Apis {
-            id: id.into(),
-            name: name.into(),
-            kind: "default".into(),
-            detail: String::new(),
-        }
+    #[test]
+    fn parse_rows() {
+        let t = "NAME                          PID PROCESS         USER CONNECTION UNIT SESSION DESCRIPTION\n:1.0  883 systemd-timesyn systemd-timesync :1.0 systemd-timesyncd.service - -\norg.foo.Bar  100 proc user :1.5 app.service - -\n";
+        let v = parse_busctl(t);
+        assert_eq!(v.len(), 2);
+        assert!(!v[0].well_known);
+        assert_eq!(v[0].process, "systemd-timesyn");
+        assert_eq!(v[0].user, "systemd-timesync");
+        assert!(v[1].well_known);
+        assert_eq!(v[1].name, "org.foo.Bar");
     }
 
     #[test]
-    fn test_create() {
-        let m = ApplicationApisTwo::new("ApplicationApisTwo");
-        assert_eq!(m.name, "ApplicationApisTwo");
-        assert_eq!(m.apis_count(), 0);
-        assert_eq!(m.event_count(), 0);
+    fn conflicts_none() {
+        let v = vec![NameOwner {
+            name: "a".into(),
+            pid: 1,
+            process: "p".into(),
+            user: "u".into(),
+            connection: ":1.1".into(),
+            unit: "-".into(),
+            session: "-".into(),
+            well_known: true,
+        }];
+        assert!(conflicts(&v).is_empty());
     }
 
     #[test]
-    fn test_add_apis() {
-        let mut m = ApplicationApisTwo::new("ApplicationApisTwo");
-        m.add_apis(sample_apis("a1", "Alpha")).unwrap();
-        assert_eq!(m.apis_count(), 1);
-        assert!(m.get_apis("a1").is_some());
-    }
-
-    #[test]
-    fn test_empty_name_rejected() {
-        let mut m = ApplicationApisTwo::new("ApplicationApisTwo");
-        assert!(m.add_apis(sample_apis("x", "   ")).is_err());
-    }
-
-    #[test]
-    fn test_duplicate_rejected() {
-        let mut m = ApplicationApisTwo::new("ApplicationApisTwo");
-        m.add_apis(sample_apis("x", "One")).unwrap();
-        assert!(m.add_apis(sample_apis("x", "Two")).is_err());
-    }
-
-    #[test]
-    fn test_event_validation() {
-        let mut m = ApplicationApisTwo::new("ApplicationApisTwo");
-        let bad = Event {
-            id: "e1".into(),
-            subject: "".into(),
-            detail: String::new(),
-            timestamp: 0,
-        };
-        assert!(m.add_event(bad).is_err());
-        let good = Event {
-            id: "e1".into(),
-            subject: "boot".into(),
-            detail: String::new(),
-            timestamp: 1,
-        };
-        m.add_event(good).unwrap();
-        assert_eq!(m.event_count(), 1);
+    fn by_unit_counts() {
+        let v = vec![
+            NameOwner {
+                name: "a".into(),
+                pid: 1,
+                process: "p".into(),
+                user: "u".into(),
+                connection: ":1.1".into(),
+                unit: "svc1".into(),
+                session: "-".into(),
+                well_known: true,
+            },
+            NameOwner {
+                name: "b".into(),
+                pid: 1,
+                process: "p".into(),
+                user: "u".into(),
+                connection: ":1.2".into(),
+                unit: "svc1".into(),
+                session: "-".into(),
+                well_known: false,
+            },
+        ];
+        let u = by_unit(&v);
+        assert_eq!(u[0].0, "svc1");
+        assert_eq!(u[0].1, 2);
     }
 }

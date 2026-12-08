@@ -8,3 +8,7 @@ description = "SigmaOS application-apis-2 component"
 [lib]
 name = "application_apis_2"
 path = "src/lib.rs"
+
+[[bin]]
+name = "SigmaOS-application-apis-2"
+path = "src/main.rs"
