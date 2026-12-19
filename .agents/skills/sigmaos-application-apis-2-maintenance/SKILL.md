@@ -1,6 +1,6 @@
 ---
 name: sigmaos-application-apis-2-maintenance
-description: Maintain SigmaOS-application-apis-2 (system): Application APIs 2 component for SigmaOS
+description: "Maintain SigmaOS-application-apis-2 (system): Application APIs 2 component for SigmaOS"
 ---
 
 # SigmaOS-application-apis-2 Maintenance & Parity Skill
