@@ -3,7 +3,7 @@ name = "SigmaOS-application-apis-2"
 tier = 2
 stability = "beta"
 language = "rust"
-description = "Application APIs 2 component for SigmaOS"
+description = "live D-Bus name-ownership audit"
 upstream = []
 
 [contract]
