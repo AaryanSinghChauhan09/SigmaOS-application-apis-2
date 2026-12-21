@@ -1,6 +1,6 @@
 # SigmaOS-application-apis-2 Component Wiki
 
-Application APIs 2 component for SigmaOS
+live D-Bus name-ownership audit
 
 ## Overview
 
