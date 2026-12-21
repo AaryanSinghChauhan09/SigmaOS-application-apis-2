@@ -4,7 +4,7 @@ Application APIs 2 component for SigmaOS
 
 ## Overview
 
-`SigmaOS-application-apis-2` is a SigmaOS component repository. It follows the fleet-wide
+`SigmaOS-application-apis-2` — live D-Bus name-ownership audit. It follows the fleet-wide
 engineering principles: single responsibility, fail-fast errors, secure
 defaults, AAA-tested code, and SigmaOS identity only.
 
