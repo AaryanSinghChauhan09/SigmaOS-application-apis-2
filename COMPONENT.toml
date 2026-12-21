@@ -7,7 +7,7 @@ description = "live D-Bus name-ownership audit"
 upstream = []
 
 [contract]
-provides = ["component"]
+provides = ["SigmaOS-application-apis-2", "sigmaos-application-apis-2"]
 depends_on = ["SigmaOS-system"]
 
 [maturity]
