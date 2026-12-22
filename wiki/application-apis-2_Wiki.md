@@ -6,7 +6,7 @@ live D-Bus name-ownership audit
 
 SigmaOS-application-apis-2 is a SigmaOS component. **Language:** rust · **Tier:** 2 · **Stability:** beta
 
-**Provides:** `component`
+**Provides:** `SigmaOS-application-apis-2`, `sigmaos-application-apis-2`
 
 **Depends on:** `SigmaOS-system`
 
