@@ -3,7 +3,7 @@ name = "SigmaOS-application-apis-2"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "SigmaOS application-apis-2 component"
+description = "live D-Bus name-ownership audit"
 
 [lib]
 name = "application_apis_2"
