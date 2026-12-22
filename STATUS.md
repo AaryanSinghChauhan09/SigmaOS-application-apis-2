@@ -4,7 +4,7 @@
 
 ## 1. Current Working Status
 
-- **Description:** Application APIs 2 component for SigmaOS
+- **Description:** live D-Bus name-ownership audit
 - **Working State:** **Implemented & Tested**
 - **Component Metadata:** Name `SigmaOS-application-apis-2` · Version `0.1.0` · Kind `-application-apis-2` · Category `sigmaos`
 - **Declared Maturity:** `Implemented` | **Active Registry (`COMPONENTS-ACTIVE.toml`):** No

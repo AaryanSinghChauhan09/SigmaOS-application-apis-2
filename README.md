@@ -1,6 +1,6 @@
 # SigmaOS-application-apis-2
 
-- **Description:** Application APIs 2 component for SigmaOS
+- **Description:** live D-Bus name-ownership audit
 - **Language:** rust · **Maturity:** Implemented
 - **Implementation:** Rust crate — 2 source file(s), ~225 non-empty LOC
 - **Tests:** `tests/` present
