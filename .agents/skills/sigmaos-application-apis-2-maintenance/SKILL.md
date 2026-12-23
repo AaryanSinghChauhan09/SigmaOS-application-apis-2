@@ -20,7 +20,7 @@ Use this skill whenever modifying `SigmaOS-application-apis-2` code, tests, mani
 | **Language** | rust |
 | **License** | GPL-3.0-or-later |
 | **Tier** | Tier 2 |
-| **Provides** | "component" |
+| **Provides** | "SigmaOS-application-apis-2", "sigmaos-application-apis-2" |
 | **Depends on** | "SigmaOS-system" |
 
 ## 2. Current Status
